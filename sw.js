@@ -2,7 +2,7 @@
    - 앱 화면(index.html 등): 네트워크 우선, 끊기면 저장본
    - static.atlasacademy.io, fonts.gstatic.com: 저장본 우선 (대본·그림·소리·영상)
    - api.atlasacademy.io, fonts.googleapis.com: 네트워크 우선, 끊기면 저장본 */
-const SHELL = 'bashell-v13';
+const SHELL = 'bashell-v16';
 const ATLAS = 'ba-assets';
 const SHELL_FILES = ['./', './index.html', './spine-webgl.min.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 const CACHE_FIRST = new Set(['yuuka.cdn.diyigemt.com', 'fonts.gstatic.com']);
@@ -44,7 +44,8 @@ self.addEventListener('fetch', e => {
   if (req.headers.has('range')) return;
   // 100MB짜리 대본 원본 파일은 저장하지 않음 (필요한 부분만 앱이 따로 저장)
   if (/ScenarioScriptExcelTable|LocalizeExcelTable/.test(url.pathname)) return;
-  if (CACHE_FIRST.has(url.hostname)) e.respondWith(cacheFirst(req));
+  // 캐릭터·CG 원본 저장소는 바뀌지 않는 그림이라 저장본 우선
+  if (CACHE_FIRST.has(url.hostname) || url.pathname.startsWith('/Minta1234/')) e.respondWith(cacheFirst(req));
   else if (NET_FIRST.has(url.hostname)) e.respondWith(networkFirst(req));
 });
 
