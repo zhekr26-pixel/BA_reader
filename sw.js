@@ -2,7 +2,7 @@
    - 앱 화면(index.html 등): 네트워크 우선, 끊기면 저장본
    - static.atlasacademy.io, fonts.gstatic.com: 저장본 우선 (대본·그림·소리·영상)
    - api.atlasacademy.io, fonts.googleapis.com: 네트워크 우선, 끊기면 저장본 */
-const SHELL = 'bashell-v23';
+const SHELL = 'bashell-v24';
 const ATLAS = 'ba-assets';
 const SHELL_FILES = ['./', './index.html', './spine-webgl.min.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 const CACHE_FIRST = new Set(['yuuka.cdn.diyigemt.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net']);
@@ -46,6 +46,8 @@ self.addEventListener('fetch', e => {
   if (/ScenarioScriptExcelTable|LocalizeExcelTable|AcademyMessanger|\/CharacterExcelTable|LocalizeEtcExcelTable/.test(url.pathname)) return;
   // 캐릭터·CG 원본 저장소는 바뀌지 않는 그림이라 저장본 우선
   if (CACHE_FIRST.has(url.hostname) || /^\/(Minta1234|SchaleDB|soleki|respectZ)\//.test(url.pathname)) e.respondWith(cacheFirst(req));
+  // 위키에서 받은 그림도 저장본 우선 (모모콜 음성은 그대로 통과)
+  else if (url.hostname === 'static.wikitide.net' && /\.(jpg|png|webp)$/i.test(url.pathname)) e.respondWith(cacheFirst(req));
   else if (NET_FIRST.has(url.hostname)) e.respondWith(networkFirst(req));
 });
 

@@ -233,7 +233,7 @@ body.fs[data-fit=height] .box{left:max(0px,calc((100vw - 177.78vh)/2));right:max
   <label class="fld row"><input id="sEmo" type="checkbox">감정 아이콘 표시 (느낌표·땀방울 등)</label>
   <label class="fld">음량<input id="sVol" type="range" min="0" max="100" step="5"></label>
   <div class="fld"><button class="btn" id="sRefetch" type="button">대본 다시 받기 (게임 업데이트 반영)</button></div>
-  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.23</p>
+  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.24</p>
 </div><div class="ft"><button class="btn pri" id="setClose">저장하고 닫기</button></div></div></div>
 
 <script src="spine-webgl.min.js"></script>
@@ -630,6 +630,14 @@ function md5(s){
   return h.map(x=>[0,8,16,24].map(k=>(x>>>k&255).toString(16).padStart(2,'0')).join('')).join('');
 }
 /* 위키 소리 파일 주소: 파일 이름의 md5 앞자리로 폴더가 정해짐. mp3 변환본도 함께 있음 */
+/* 그림: 기본 서버에 아직 없는 것(새로 나온 이야기의 CG·배경)은 위키에서 찾음. 한 번 알아낸 곳은 기억해 둠 */
+const IMGAT=new Map();
+function wikiImg(u){const f=u.split('/').pop(),m=md5(f);return `${WIKI}${m[0]}/${m.slice(0,2)}/${f}`}
+function imgLoad(img,u,fail){
+  const go=x=>{img.src=x};
+  img.onerror=()=>{const w=wikiImg(u);if(img.getAttribute('src')===u){IMGAT.set(u,w);go(w)}else if(img.getAttribute('src')===w){IMGAT.delete(u);if(fail)fail()}};
+  go(IMGAT.get(u)||u);
+}
 function wikiSnd(name,mp3){const f=name.replace(/ /g,'_')+'.ogg',m=md5(f),e=encodeURIComponent(f).replace(/%2C/g,','),d=`${m[0]}/${m.slice(0,2)}/${e}`;return mp3?`${WIKI}transcoded/${d}/${e}.mp3`:WIKI+d}
 /* 소리 장치: 미리 풀어 둔 음성을 정확한 시각에 시작하려고 씀. 들리지 않는 작은 소리를 깔아 두어 첫마디가 잘리지 않게 함 */
 let AC=null,acOut=null,acHum=null;
@@ -1065,7 +1073,7 @@ let STATE=blank();
 /* 한 장면(멈출 곳)까지 대본 줄을 처리 */
 function advance(fast){
   if(queued){const page=queued;queued=null;hist=hist.slice(0,hp+1);hist.push({ri,state:snap(STATE),page,pick:pickMap.cur});hp=hist.length-1;if(!fast)render(true);return}
-  const s=STATE,fx=[],se=[],frames=[];let page=null,cgWait=0;
+  const s=STATE,fx=[],se=[],frames=[],holds=[];let page=null,cgWait=0;
   s.place=null;s.pop=null;
   while(ri<rows.length&&!page){
     const [sg,bgm,snd,bgn,bge,popf,script,trans]=rows[ri];ri++;
@@ -1078,7 +1086,10 @@ function advance(fast){
         s.st=[];lastSt='';page={type:'cut',lines:q.lines,wait:q.wait};break}
       cgWait=q.wait;
     }
-    if(bgn){const a=T.bg[s.bg],b=T.bg[bgn];cgNew=!!(b&&b[1]!=='Image'&&!/^talk/i.test(b[2]||'')&&(!a||a[0]!==b[0]));s.bg=bgn;frames.push(bgn)}if(bgm)s.bgm=bgm;if(snd)se.push(snd);if(popf)s.pop=popf;
+    if(bgn){const a=T.bg[s.bg],b=T.bg[bgn];cgNew=!!(b&&b[1]!=='Image'&&!/^talk/i.test(b[2]||'')&&(!a||a[0]!==b[0]));s.bg=bgn;frames.push(bgn);holds[frames.length-1]=0}
+    /* 이 배경을 대본이 몇 ms 보여 주는지 */
+    if(frames.length){let w=0,z=0;for(const x of String(script).matchAll(/^\s*#wait;(\d+)/gim))w+=+x[1];for(const x of String(script).matchAll(/^\s*#zmc;move;[^;]*;\d+;(\d+)/gim))z=Math.max(z,+x[1]);holds[frames.length-1]=(holds[frames.length-1]||0)+Math.max(w,z)}
+    if(bgm)s.bgm=bgm;if(snd)se.push(snd);if(popf)s.pop=popf;
     const lines=String(script).split('\n').map(x=>x.trim()).filter(Boolean),listed=[],rf=[];let text=null,speaker=null,opts=[];
     for(const L of lines){
       let m;
@@ -1130,8 +1141,12 @@ function advance(fast){
   if(!page)page={type:'fin'};
   page.fx=fx;page.se=se;
   /* 배경 그림이 연달아 빠르게 바뀌는 구간(컷신 몽타주)은 건너뛰지 않고 한 장면으로 보여 줌 */
-  {const imgs=[];for(const b of frames){const r=T.bg[b];if(!r||r[1]!=='Image'||/BG_(Black|White)$/i.test(r[0]))continue;if(imgs[imgs.length-1]!==b)imgs.push(b)}
-   if(new Set(imgs).size>=3||(imgs.length&&!imgs.includes(s.bg))){queued=page;page={type:'mont',frames:imgs,fx:[],se}}}
+  {const imgs=[],hs=[];frames.forEach((b,i)=>{const r=T.bg[b];if(!r||r[1]!=='Image'||/BG_(Black|White)$/i.test(r[0]))return;if(imgs[imgs.length-1]!==b){imgs.push(b);hs.push(0)}hs[hs.length-1]+=holds[i]||0});
+   /* CG(BG_CS…)는 한 장만 잠깐 나왔다가 원래 배경으로 돌아가더라도 꼭 보여 줌 */
+   const cg=imgs.some(b=>b!==s.bg&&/\/BG_CS_/i.test(T.bg[b][0]));
+   if(new Set(imgs).size>=3||cg||(imgs.length&&!imgs.includes(s.bg))){
+     if(imgs.length>1&&imgs[imgs.length-1]===s.bg&&page.type!=='fin'){imgs.pop();hs.pop()}
+     queued=page;page={type:'mont',frames:imgs,hs,fx:[],se}}}
   hist=hist.slice(0,hp+1);hist.push({ri,state:snap(STATE),page,pick:pickMap.cur});hp=hist.length-1;
   if(!fast)render(true);
 }
@@ -1151,7 +1166,7 @@ function drawBg(h,cut){
   if(r[1]!=='Image'){cgShow(r[0],r[2],cut);return}
   cgHide();
   if(img.dataset.h===String(h))return;img.dataset.h=String(h);img.style.visibility='';
-  img.onerror=()=>{img.style.visibility='hidden'};img.src=`${D}/${r[0]}.jpg`;
+  imgLoad(img,`${D}/${r[0]}.jpg`,()=>{img.style.visibility='hidden'});
 }
 async function syncChars(s,fx,fwd){
   if(!spInit())return;
@@ -1196,7 +1211,7 @@ function setText(spk,html,instant){
   const p=hist[hp]&&hist[hp].page;
   if(S.auto&&p&&(p.type==='text'||p.type==='st'))autoT=setTimeout(next,n*sp+1300+Math.min(3000,t.textContent.length*40));
 }
-let montT=0;
+let montT=0,montGo=null;
 /* 화면 글: 대본 좌표(가로 2960, 세로 1665, 가운데가 0)에 그대로 놓음. st=왼쪽 맞춤, stm=가운데, str=오른쪽.
    이어지는 줄은 한 덩어리로 쌓고, 작은 화면에서 아래로 넘치면 그만큼 올림 */
 function stAdd(o,el){
@@ -1214,12 +1229,12 @@ function render(fwd){
   if(fwd&&p.fx.some(f=>f.bgshake)){const l=$('#lay');l.classList.remove('shake');void l.offsetWidth;l.classList.add('shake')}
   $('#st').innerHTML='';for(const x of s.st){const d=document.createElement('div');d.innerHTML=fmt(x.x);stAdd(x,d)}
   const plc=$('#plc');plc.hidden=!s.place;if(s.place)plc.textContent=s.place;
-  const pop=$('#pop');pop.hidden=!s.pop;if(s.pop){pop.onerror=()=>{pop.hidden=true};
+  const pop=$('#pop');pop.hidden=!s.pop;if(s.pop){
     /* 가로로 아주 긴 투명 그림(카메라 화면 테두리 같은 것)은 화면 전체에 겹쳐서 */
     pop.onload=()=>{pop.classList.toggle('ov',pop.naturalWidth>2*pop.naturalHeight)};
-    const u=`${D}/UIs/03_Scenario/04_ScenarioImage/${s.pop}.png`;if(pop.getAttribute('src')!==u){pop.classList.remove('ov');pop.src=u}}
+    const u=`${D}/UIs/03_Scenario/04_ScenarioImage/${s.pop}.png`;if(pop.dataset.u!==u){pop.dataset.u=u;pop.classList.remove('ov');imgLoad(pop,u,()=>{pop.hidden=true;pop.dataset.u=''})}}
   syncChars(s,p.fx,fwd);
-  clearTimeout(montT);$('#lay').classList.remove('mont');
+  clearTimeout(montT);montGo=null;$('#lay').classList.remove('mont');
   $('#ttl').hidden=true;$('#vid').hidden=true;$('#choices').hidden=true;$('#fin').hidden=true;$('#vn').classList.remove('nobox');
   if(p.type==='title'){$('#ttlS').innerHTML=p.b?fmt(p.a):'';$('#ttlB').innerHTML=fmt(p.b||p.a);$('#ttl').hidden=false;$('#vn').classList.add('nobox');setText(null,'',true)}
   else if(p.type==='cg'){$('#vn').classList.add('nobox');setText(null,'',true);if(S.auto)autoT=setTimeout(next,Math.max(2500,Math.min(16000,p.wait||7000)))}
@@ -1231,8 +1246,13 @@ function render(fwd){
   }else if(p.type==='battle'){setText(null,'<span class="mut">— 전투 —</span>',true)}
   else if(p.type==='mont'){
     $('#vn').classList.add('nobox');setText(null,'',true);$('#lay').classList.add('mont');$('#st').innerHTML='';$('#plc').hidden=true;$('#pop').hidden=true;
-    for(const f of p.frames){const r=T.bg[f];if(r)new Image().src=`${D}/${r[0]}.jpg`}
-    let k=0;const step=()=>{drawBg(p.frames[k]);k++;if(k<p.frames.length)montT=setTimeout(step,fwd?700:0);else if(S.auto)montT=setTimeout(next,1500)};step();
+    for(const f of p.frames){const r=T.bg[f];if(r)imgLoad(new Image(),`${D}/${r[0]}.jpg`)}
+    /* 그림이 다 뜬 다음부터 대본에 적힌 시간만큼(0.9~3.5초) 보여 줌. 누르면 바로 다음 장 */
+    let k=0;const bi=$('#bg'),last=()=>k>=p.frames.length;
+    const step=()=>{const i=k++;drawBg(p.frames[i]);if(!fwd){if(!last())step();return}
+      const t0=Date.now(),wait=()=>{if(!(bi.complete&&(bi.naturalWidth||bi.style.visibility==='hidden'))&&Date.now()-t0<8000){montT=setTimeout(wait,60);return}
+        const ms=Math.min(3500,Math.max(900,(p.hs&&p.hs[i])||0));if(!last())montT=setTimeout(step,ms);else if(S.auto)montT=setTimeout(next,Math.max(1500,ms))};wait()};
+    montGo=()=>{if(last())return false;clearTimeout(montT);step();return true};step();
   }
   else if(p.type==='video'){
     const path=(T.vid&&T.vid[p.id])||'',kind=/_MV_/i.test(path)?'뮤직비디오':/_ED_/i.test(path)?'엔딩 영상':/_PV_/i.test(path)?'PV':/_Title_/i.test(path)?'오프닝 영상':'영상';
@@ -1252,6 +1272,7 @@ function next(){
   if(typing&&Date.now()<typing){typing=0;$('#box').classList.add('done');return}
   if(h.page.type==='opt'||h.page.type==='fin'||h.page.type==='end')return;
   if(h.page.type==='cut'&&cutTap())return;
+  if(h.page.type==='mont'&&montGo&&montGo())return;
   advanceOne();
 }
 function advanceOne(){
