@@ -233,7 +233,7 @@ body.fs[data-fit=height] .box{left:max(0px,calc((100vw - 177.78vh)/2));right:max
   <label class="fld row"><input id="sEmo" type="checkbox">감정 아이콘 표시 (느낌표·땀방울 등)</label>
   <label class="fld">음량<input id="sVol" type="range" min="0" max="100" step="5"></label>
   <div class="fld"><button class="btn" id="sRefetch" type="button">대본 다시 받기 (게임 업데이트 반영)</button></div>
-  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.24</p>
+  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.25</p>
 </div><div class="ft"><button class="btn pri" id="setClose">저장하고 닫기</button></div></div></div>
 
 <script src="spine-webgl.min.js"></script>
@@ -355,6 +355,9 @@ async function nameEvents(ev){
   }
   for(const x of ev){const n=EVFIX[x.id]||known[x.id];x.named=!!n;x.name=plain(n||'이벤트 '+x.id).replace(/\s*\n\s*/g,' ')}
 }
+/* 발렌타인 개별 이야기(대본 번호 80000001~80000141)의 학생 이름 */
+const VALN='모모카 소라 린 아로나 히후미 마시로 하나에 이오리 아카리 준코 카요코 시로코 호시노 아야네 에이미 코타마 치히로 유우카 유즈 아리스 하레 마키 히비키 우타하 체리노 토모에 노도카 사야 슌 키리노 후부키 하나코 하스미 히나 아코 이즈미 아루 무츠키 후우카 주리 세리카 노노미 스미레 모모이 미도리 치세 시즈코 이즈나 츠바키 와카모 하루나 아즈사 코하루 스즈미 마리 시미코 세리나 아이리 요시미 나츠 치나츠 세나 하루카 아스나 아카네 카린 네루 코토리 피나 츠루기 코코나 히나타 우이 카즈사 히요리 미사키 아츠코 사오리 미모리 카에데 츠쿠요 히마리 이로하 미치루 미야코 모에 사키 미유 노아 마리나 시구레 미네 아유무 이치카 카스미 코유키 사쿠라코 레이사 메구 루미 미나 모미지 나기사 미노리 아오이 프라나 메루 토키 카호 칸나 렌게 키쿄 유카리 이부키 미카 마코토 우미카 키라라 시로코*테러 키사키 레이죠 사츠키 치아키 세이아 리오 레이 히카리 노조미 아오바 나구사 니야 에리 카노에 미요 후유 리츠 라브 스바루 타카네 야쿠모 케이'.split(' ');
+const valName=m=>m.v[0]==='e'&&VALN[m.g[0]-80000001]||'';
 /* 화 제목 [앞말, 제목]. 제목이 없는 이벤트 조각은 앞 화에 이어지는 이야기로 표시 */
 function epTitle(m){
   const t=titles[m.id];
@@ -363,7 +366,7 @@ function epTitle(m){
   const L=T.modes.filter(x=>x.v===m.v&&x.c===m.c);let pv=null,k=0;
   for(const x of L){
     const y=titles[x.id];
-    if(y&&y[0]){const a=plain(y[0]),b=plain(y[1]);x.lab=b?[a,b]:/^(제?\s*\d+화|프롤로그|에필로그|후일담)/.test(a)?[a,'']:['',a];pv=x}
+    if(y&&y[0]){const a=plain(y[0]),b=plain(y[1]),vn=valName(x);x.lab=vn?[vn,a]:b?[a,b]:/^(제?\s*\d+화|프롤로그|에필로그|후일담)/.test(a)?[a,'']:['',a];pv=x}
     else if(pv&&!(x.o&&!pv.o))x.lab=[pv.lab[0],((pv.lab[1]||'')+' (이어서)').trim()];
     else x.lab=[x.o&&pv?'짧은 이야기':'이야기',String(++k)];
   }
@@ -1055,7 +1058,7 @@ async function play(i,resumeK){
   const m=T.modes[i];if(!m||!isOpen(m))return;
   show('rd');setFs(false);
   const t=epTitle(m);
-  $('#rTitle').textContent=`${volShort(m.v)}${m.v==='b0'||!isMain(m.v)?'':` · 제${m.c}장`} · ${t[0]} ${t[1]}`;
+  $('#rTitle').textContent=`${volShort(m.v)}${m.v==='b0'||!isMain(m.v)?'':` · 제${m.c}장`} · ${t[0]}${valName(m)&&t[0]?' ·':''} ${t[1]}`;
   rows=[];for(const [gi,g] of m.g.entries()){const r=await idbGet('g:'+g).catch(()=>null);if(r){if(gi>0&&gi===m.g.length-m.gb&&m.gb)rows.push([0,0,'',0,0,'','#battle',0]);
     /* 뒤에 이어지는 조각이 있으면 앞 조각의 '다음 화에 계속' 표시는 뺌 */
     rows.push(...(gi<m.g.length-1?r.map(x=>/#(continued|nextepisode)/i.test(x[6])?[...x.slice(0,6),x[6].replace(/^#(continued|nextepisode).*$/gim,''),x[7]]:x):r))}}

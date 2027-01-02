@@ -2,7 +2,7 @@
    - 앱 화면(index.html 등): 네트워크 우선, 끊기면 저장본
    - static.atlasacademy.io, fonts.gstatic.com: 저장본 우선 (대본·그림·소리·영상)
    - api.atlasacademy.io, fonts.googleapis.com: 네트워크 우선, 끊기면 저장본 */
-const SHELL = 'bashell-v24';
+const SHELL = 'bashell-v25';
 const ATLAS = 'ba-assets';
 const SHELL_FILES = ['./', './index.html', './spine-webgl.min.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 const CACHE_FIRST = new Set(['yuuka.cdn.diyigemt.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net']);
