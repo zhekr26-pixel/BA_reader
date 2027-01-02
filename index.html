@@ -230,7 +230,7 @@ body.fs[data-fit=height] .box{left:max(0px,calc((100vw - 177.78vh)/2));right:max
   <label class="fld row"><input id="sEmo" type="checkbox">감정 아이콘 표시 (느낌표·땀방울 등)</label>
   <label class="fld">음량<input id="sVol" type="range" min="0" max="100" step="5"></label>
   <div class="fld"><button class="btn" id="sRefetch" type="button">대본 다시 받기 (게임 업데이트 반영)</button></div>
-  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.21</p>
+  <p class="mut" style="font-size:13px;margin:0">조작: 화면·대사창 누르기 = 다음, 전체 화면에서 왼쪽 절반 = 이전, 길게 누르기 = 전체 화면 끄고 대사 기록. 리더 버전 0.22</p>
 </div><div class="ft"><button class="btn pri" id="setClose">저장하고 닫기</button></div></div></div>
 
 <script src="spine-webgl.min.js"></script>
@@ -270,7 +270,11 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const S={tab:'p2',evSort:'new',speed:28,fit:'fill',sound:true,vol:60,auto:false,read:{},last:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem('baReader')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('baReader',JSON.stringify(S))}catch(e){}};
+let saveT=0;
+const saveNow=()=>{clearTimeout(saveT);saveT=0;try{localStorage.setItem('baReader',JSON.stringify(S))}catch(e){}};
+/* 장면을 넘길 때마다 쓰지 않고 모아서 저장. 앱을 내리거나 닫을 때는 바로 저장 */
+const save=()=>{if(!saveT)saveT=setTimeout(saveNow,500)};
+addEventListener('pagehide',()=>{if(saveT)saveNow()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveT)saveNow()});
 const err=m=>{const e=$('#err');e.hidden=!m;e.textContent=m||''};
 const toast=m=>{const t=$('#toast');t.hidden=!m;t.textContent=m||''};
 const mb=b=>b>=1073741824?(b/1073741824).toFixed(1)+'GB':(b/1048576).toFixed(b<1048576*10?1:0)+'MB';
@@ -643,6 +647,8 @@ const decode=ab=>new Promise((ok,no)=>{try{const p=AC.decodeAudioData(ab,ok,no);
 /* 소리가 실제로 시작되는 지점(앞의 빈 구간 길이) */
 function leadOf(b){const d=b.getChannelData(0),n=Math.floor(b.sampleRate*.01);let pk=0;for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>pk)pk=v}
   for(let i=0;i+n<d.length;i+=n){let s=0;for(let k=0;k<n;k+=3)s+=Math.abs(d[i+k]);if(s/(n/3)>pk*.03)return i/b.sampleRate}return 0}
+const vcDrop=k=>{const p=VC.get(k);VC.delete(k);if(p)p.then(v=>{if(v.url&&v.url.startsWith('blob:')&&VO.src!==v.url)URL.revokeObjectURL(v.url)}).catch(()=>{})};
+const vcClear=()=>{for(const k of [...VC.keys()])vcDrop(k)};
 /* 음성 하나: {buf} 풀어 놓은 소리, 못 풀면 {url} */
 function vBuf(id){
   if(VC.has(id))return VC.get(id);
@@ -657,7 +663,7 @@ function vBuf(id){
     if(bl&&canOgg)return {url:URL.createObjectURL(bl),lead:0,dur:0};
     if(wk)return {url:wk,lead:0,dur:0};throw new Error('voice '+id);
   })();
-  VC.set(id,p);p.catch(()=>VC.delete(id));if(VC.size>60)VC.delete(VC.keys().next().value);
+  VC.set(id,p);p.catch(()=>VC.delete(id));if(VC.size>24)vcDrop(VC.keys().next().value);
   return p;
 }
 /* 이 동작에 나오는 음성을 모두 준비(최대 6초 기다림) */
@@ -880,7 +886,7 @@ async function vmLoad(v){
   for(const u of [wikiSnd(v.f,true),wikiSnd(v.f)]){try{const r=await Promise.race([fetch(u,{mode:'cors',credentials:'omit'}),nap(9000).then(()=>{throw 0})]);if(!r.ok)continue;const b=await r.blob();o={url:URL.createObjectURL(b)};
     try{if(acInit()){const buf=await decode(await b.arrayBuffer());const w=v.l.map(x=>mora(plain(x[1]))+1),a=vmAlign(buf,w);if(a){v.at=a;o.ok=true}}}catch(e){if(!/mp3$/.test(u))o=null}
     if(o)break}catch(e){}}
-  if(o)VM.set(v.f,o);return o;
+  if(o){VM.set(v.f,o);for(const [k,x] of [...VM]){if(VM.size<=6)break;if(k!==v.f&&x.url!==VO.src){VM.delete(k);URL.revokeObjectURL(x.url)}}}return o;
 }
 async function vmPlay(i,at){
   const v=MT.u.v[i];
@@ -924,11 +930,18 @@ async function loadBase(base,o){
   for(const pg of atlas.pages){const blob=await fetchOk([dir+encodeURI(pg.name)],'blob');pg.setTexture(new spine.GLTexture(SP.ctx,await blobImg(blob)))}
   data._pma=atlas.pages.some(p=>p.pma);data._atlas=atlas;return data;
 }
-function spRelease(){
-  if(SP.loaded.size<=16)return;
-  for(const d of SP.loaded.values()){try{d._atlas.dispose()}catch(e){}}
-  SP.loaded.clear();SP.cache.clear();SP.chars.clear();
+/* 오래 안 나온 캐릭터부터 그래픽 메모리에서 내림(기기에 저장된 파일은 그대로라 다시 나오면 금방 불러옴) */
+function spTrim(max){
+  if(SP.loaded.size<=max)return;
+  const keep=new Set();for(const c of SP.chars.values())if(c.vis||c.alpha>0.01)keep.add(c.sk.data);
+  for(const c of Object.values(STATE&&STATE.chars||{}))if(c.vis){const i=T.names[c.key],d=i&&SP.loaded.get(i[2]);if(d)keep.add(d)}
+  for(const [pf,d] of [...SP.loaded]){
+    if(SP.loaded.size<=max)break;if(keep.has(d))continue;
+    for(const [k,c] of [...SP.chars])if(c.sk.data===d)SP.chars.delete(k);
+    SP.loaded.delete(pf);SP.cache.delete(pf);try{d._atlas.dispose()}catch(e){}
+  }
 }
+const spTouch=pf=>{const d=SP.loaded.get(pf);if(d){SP.loaded.delete(pf);SP.loaded.set(pf,d)}};
 function spineBase(prefab){
   let id=String(prefab).split('/').pop().replace('CharacterSpine_','');if(/ND$/.test(id))id=id.slice(0,-2);
   /* 서버마다 파일 이름 대소문자가 달라서(원래 이름 / 소문자) 두 가지를 다 시도 */
@@ -970,6 +983,8 @@ function spPlace(c,W,H){
 }
 function spFrame(t){
   SP.raf=0;if(!SP.ok||$('#rd').hidden)return;
+  /* 가만히 서 있는 동안은 초당 30번만 그림(발열·배터리). 움직임 효과와 CG는 그대로 */
+  if(SP.last&&!SP.tw.length&&!SP.cg&&t-SP.last<30){SP.raf=requestAnimationFrame(spFrame);return}
   const dt=Math.min(0.05,(t-(SP.last||t))/1000);SP.last=t;
   const {w:W,h:H}=spSize(),gl=SP.ctx.gl;
   gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1036,7 +1051,7 @@ async function play(i,resumeK){
   if(!rows.length){err('이 화의 대본이 기기에 없어요. 목록 화면에서 대본 받기를 해 주세요.');show('lib');return}
   err('');ep={i,m,title:t};ri=0;hist=[];hp=-1;pickMap={};queued=null;lastSt='';
   for(const c of SP.chars.values()){c.vis=false;c.alpha=0}
-  CUT=null;cgHide();SP.seen.clear();spRelease();
+  CUT=null;cgHide();SP.seen.clear();STATE=blank();spTrim(5);vcClear();
   spInit();diagSpine();
   S.read[m.id]=1;save();
   STATE=blank();
@@ -1124,7 +1139,9 @@ function playBgm(id){
   if(!id||id===curBgm)return;curBgm=id;const p=T.bgm[id];if(!p){BGM.pause();return}
   BGM.volume=S.vol/100*0.6;BGM.src=`${D}/${p}.mp3`;BGM.play().catch(()=>{curBgm=0});
 }
-function playSe(list){if(!S.sound)return;for(const n of (list||[]).slice(0,3)){const a=new Audio(`${D}/Audio/Sound/${n}.wav`);a.volume=S.vol/100;a.play().catch(()=>{})}}
+/* 효과음 재생기 4개를 돌려 씀 */
+const SE=[...Array(4)].map(()=>new Audio());let seI=0;
+function playSe(list){if(!S.sound)return;for(const n of (list||[]).slice(0,3)){const a=SE[seI++%SE.length];a.src=`${D}/Audio/Sound/${n}.wav`;a.volume=S.vol/100;a.play().catch(()=>{})}}
 function drawBg(h,cut){
   const img=$('#bg'),r=T.bg[h];
   if(!h||!r){return}
@@ -1135,12 +1152,14 @@ function drawBg(h,cut){
 }
 async function syncChars(s,fx,fwd){
   if(!spInit())return;
+  /* 앞 장면의 등장·퇴장 효과가 남아 있으면 먼저 끝냄(빨리 넘길 때 뒤늦게 끝나 다음 장면 캐릭터를 지우던 것 방지) */
+  for(const tw of SP.tw.splice(0)){tw.f(1);if(tw.end)tw.end()}
   const need=Object.values(s.chars).filter(c=>c.vis||fx.some(f=>f.key===c.key));
   let pending=0;
   for(const c of need){
-    if(SP.chars.has(c.key))continue;const inf=T.names[c.key];if(!inf||!inf[2])continue;
+    const inf=T.names[c.key];if(inf&&inf[2])spTouch(inf[2]);if(SP.chars.has(c.key))continue;if(!inf||!inf[2])continue;
     pending++;$('#ldg').hidden=false;
-    loadSpine(inf[2]).then(d=>{if(!SP.chars.has(c.key))spMake(c.key,d);pending--;if(!pending)$('#ldg').hidden=true;applyChars(STATE,[],false)}).catch(()=>{pending--;if(!pending)$('#ldg').hidden=true;SP.bad.set(inf[2],inf[0]);diagSpine(false)});
+    loadSpine(inf[2]).then(d=>{if(!SP.chars.has(c.key))spMake(c.key,d);pending--;if(!pending)$('#ldg').hidden=true;applyChars(STATE,[],false);spTrim(8)}).catch(()=>{pending--;if(!pending)$('#ldg').hidden=true;SP.bad.set(inf[2],inf[0]);diagSpine(false)});
   }
   applyChars(s,fx,fwd);
 }
@@ -1154,7 +1173,9 @@ function applyChars(s,fx,fwd){
     if(st.vis&&!enterAnim){c.vis=true;if(!c.fading||!fwd)c.alpha=1}
     if(!st.vis&&!(fwd&&fx.some(f=>f.key===k&&/^(d|dl|dr|falldownL|falldownR)$/.test(f.act||'')))){c.vis=false;c.alpha=0}
   }
-  if(fwd)for(const f of fx){const c=f.key&&SP.chars.get(f.key);if(!c)continue;if(f.act)act(c,f.act);if(f.em){const n=T.emo[xxh32(f.em)];if(n)setTimeout(()=>emote(c,n),80)}}
+  if(fwd)for(const f of fx){const c=f.key&&SP.chars.get(f.key);if(!c)continue;const on=!!(s.chars[f.key]&&s.chars[f.key].vis);
+    /* 한 장면 안에서 나갔다 다시 나오는(또는 그 반대) 경우: 장면이 끝났을 때의 모습과 어긋나는 효과는 건너뜀 */
+    if(f.act&&!(on?/^(d|dl|dr|falldownL|falldownR|hide)$/:/^(a|al|ar)$/).test(f.act))act(c,f.act);if(f.em){const n=T.emo[xxh32(f.em)];if(n)setTimeout(()=>emote(c,n),80)}}
   spKick();
 }
 
@@ -1260,7 +1281,7 @@ $('#stage').onclick=e=>{if(!inFs()&&Date.now()>quiet&&!e.target.closest('#choice
 for(const ev of ['click','pointerdown','pointerup','touchstart','touchend'])$('#vidA').addEventListener(ev,e=>e.stopPropagation());
 $('#nextBtn').onclick=next;$('#prevBtn').onclick=prev;
 $('#fsBtn').onclick=()=>setFs(!inFs());
-const toLib=()=>{setFs(false);BGM.pause();curBgm=0;clearTimeout(autoT);cgHide();stopVoice();
+const toLib=()=>{setFs(false);BGM.pause();curBgm=0;clearTimeout(autoT);cgHide();stopVoice();vcClear();for(const c of SP.chars.values()){c.vis=false;c.alpha=0}STATE=blank();spTrim(3);
   if(ep&&isMo(ep.m.v)&&stu(+ep.m.v.slice(1))){openMt(+ep.m.v.slice(1),'talk',ep.i);return}show('lib');renderVols()};
 $('#backLib').onclick=toLib;$('#toLib').onclick=toLib;
 $('#nextEp').onclick=()=>play(ep.i+1);$('#replay').onclick=()=>play(ep.i);
